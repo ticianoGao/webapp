@@ -5,20 +5,29 @@ import os
 
 app = FastAPI()
 
-UPLOAD_FOLDER = "uploads"
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+BASE_UPLOAD_FOLDER = "uploads"
+os.makedirs(BASE_UPLOAD_FOLDER, exist_ok=True)
 
 templates = Jinja2Templates(directory="templates")
 
+# simple user database
 users = {
-    "admin": "password123"
+    "alice": "password123",
+    "bob": "secret456",
+    "admin": "adminpass"
 }
 
-sessions = {}
+
+def get_user_folder(username):
+    folder = os.path.join(BASE_UPLOAD_FOLDER, username)
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
 
 @app.get("/", response_class=HTMLResponse)
 def login_page(request: Request):
     return templates.TemplateResponse("login.html", {"request": request})
+
 
 @app.post("/login")
 def login(username: str = Form(...), password: str = Form(...)):
@@ -28,6 +37,7 @@ def login(username: str = Form(...), password: str = Form(...)):
         return response
     return {"error": "invalid login"}
 
+
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request):
     user = request.cookies.get("user")
@@ -35,12 +45,15 @@ def dashboard(request: Request):
     if not user:
         return RedirectResponse("/")
 
-    files = os.listdir(UPLOAD_FOLDER)
+    folder = get_user_folder(user)
+
+    files = os.listdir(folder)
 
     return templates.TemplateResponse(
         "dashboard.html",
         {"request": request, "files": files, "user": user}
     )
+
 
 @app.post("/upload")
 async def upload_file(request: Request, file: UploadFile = File(...)):
@@ -49,12 +62,15 @@ async def upload_file(request: Request, file: UploadFile = File(...)):
     if not user:
         return RedirectResponse("/")
 
-    filepath = os.path.join(UPLOAD_FOLDER, file.filename)
+    folder = get_user_folder(user)
+
+    filepath = os.path.join(folder, file.filename)
 
     with open(filepath, "wb") as f:
         f.write(await file.read())
 
     return RedirectResponse("/dashboard", status_code=302)
+
 
 @app.get("/download/{filename}")
 def download_file(request: Request, filename: str):
@@ -63,6 +79,11 @@ def download_file(request: Request, filename: str):
     if not user:
         return RedirectResponse("/")
 
-    filepath = os.path.join(UPLOAD_FOLDER, filename)
+    folder = get_user_folder(user)
+
+    filepath = os.path.join(folder, filename)
+
+    if not os.path.exists(filepath):
+        return {"error": "file not found"}
 
     return FileResponse(filepath, filename=filename)
